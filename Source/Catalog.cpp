@@ -180,7 +180,7 @@ std::vector<InstrumentEntry> InstrumentCatalog::inspect (const juce::File& file,
             for (auto* node : xml->getChildIterator())
             {
                 InstrumentEntry entry;
-                if (entry.description.loadFromXml (*node) && entry.description.numOutputChannels > 0)
+                if (entry.description.loadFromXml (*node))
                 {
                     entry.stamp = fileStamp(file);
                     entry.sourcePath = file.getFullPathName();

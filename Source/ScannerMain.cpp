@@ -39,7 +39,13 @@ int main()
     for (auto* desc : descriptions)
     {
         if (desc->name.equalsIgnoreCase("Channel Browser")) continue;
-        // VST3 module metadata may omit channel counts. Verify the actual instance.
+        // List descriptions without opening every installed plug-in.
+        if (! verify)
+        {
+            if (auto xml = desc->createXml()) root.addChildElement (xml.release());
+            continue;
+        }
+        // Verification explicitly instantiates and renders the instrument.
         juce::String error;
         auto instance = formats.createPluginInstance (*desc,48000,256,error);
         if (instance == nullptr || (desc->isInstrument && ! instance->acceptsMidi())) continue;
