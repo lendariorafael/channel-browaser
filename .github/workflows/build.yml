@@ -1,29 +1,29 @@
 name: Build Channel Browser
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   windows:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -A x64
-      - name: Build VST3
-        run: cmake --build build --config Release --target ChannelBrowser_VST3 --parallel 2
-      - name: Package VST3
+        run: cmake -S . -B build -A x64 -DCHANNEL_BROWSER_BUILD_TESTS=ON
+      - name: Build plugin, scanner and test instrument
+        run: cmake --build build --config Release --target ChannelBrowser_VST3 ChannelBrowserScanner ChannelBrowserFixture_VST3 --parallel 2
+      - name: Verify instrument hosting
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $bundle = 'build/ChannelBrowser_artefacts/Release/VST3/Channel Browser.vst3'
-          if (!(Test-Path -LiteralPath $bundle)) { throw 'VST3 bundle missing' }
-          Compress-Archive -LiteralPath $bundle -DestinationPath 'Channel-Browser-Windows-x64.zip'
+          $scanner = Join-Path $bundle 'Contents/Resources/ChannelBrowserScanner.exe'
+          if (!(Test-Path -LiteralPath $scanner)) { throw 'Scanner missing from VST3 bundle' }
+          Compress-Archive -LiteralPath $bundle, 'README.md' -DestinationPath 'Channel-Browser-Windows-x64.zip'
       - uses: actions/upload-artifact@v4
         with:
           name: Channel-Browser-Windows-x64

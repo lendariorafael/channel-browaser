@@ -1,112 +1,177 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <algorithm>
-#include <cmath>
-
-namespace
-{
-// A quiet diagnostic tone confirms that the VST3 receives MIDI.
-class TestSound final : public juce::SynthesiserSound
-{
-public:
-    bool appliesToNote (int) override { return true; }
-    bool appliesToChannel (int) override { return true; }
-};
-
-class TestVoice final : public juce::SynthesiserVoice
-{
-public:
-    bool canPlaySound (juce::SynthesiserSound* sound) override
-    {
-        return dynamic_cast<TestSound*> (sound) != nullptr;
-    }
-    void startNote (int note, float velocity, juce::SynthesiserSound*, int) override
-    {
-        phase = 0;
-        step = juce::MidiMessage::getMidiNoteInHertz (note) / getSampleRate();
-        amplitude = 0.12f * velocity;
-        envelope = 0;
-        releasing = false;
-    }
-    void stopNote (float, bool allowTailOff) override
-    {
-        if (allowTailOff) releasing = true;
-        else { clearCurrentNote(); envelope = 0; }
-    }
-    void pitchWheelMoved (int) override {}
-    void controllerMoved (int, int) override {}
-    void renderNextBlock (juce::AudioBuffer<float>& output, int start, int count) override
-    {
-        if (! isVoiceActive()) return;
-        const float attack = float (1.0 / (getSampleRate() * 0.008));
-        const float release = float (std::exp (-1.0 / (getSampleRate() * 0.10)));
-        for (int i = 0; i < count; ++i)
-        {
-            if (releasing) envelope *= release;
-            else envelope = std::min (1.0f, envelope + attack);
-            if (releasing && envelope < 0.0001f)
-            {
-                clearCurrentNote();
-                break;
-            }
-            const float sample = amplitude * envelope * float (std::sin (6.28318530718 * phase));
-            for (int ch = 0; ch < output.getNumChannels(); ++ch)
-                output.addSample (ch, start + i, sample);
-            phase += step;
-            phase -= std::floor (phase);
-        }
-    }
-private:
-    double phase = 0, step = 0;
-    float amplitude = 0, envelope = 0;
-    bool releasing = false;
-};
-}
 
 ChannelBrowserProcessor::ChannelBrowserProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      formats (std::make_shared<juce::AudioPluginFormatManager>())
 {
-    for (int i = 0; i < 8; ++i) testSynth.addVoice (new TestVoice());
-    testSynth.addSound (new TestSound());
+    formats->addDefaultFormats();
+    catalog->scan();
 }
-
-void ChannelBrowserProcessor::prepareToPlay (double sampleRate, int)
+ChannelBrowserProcessor::~ChannelBrowserProcessor()
 {
-    testSynth.setCurrentPlaybackSampleRate (sampleRate);
+    window.reset();
+    const juce::ScopedLock guard (audioLock);
+    if (hosted != nullptr) hosted->releaseResources();
+    hosted.reset();
 }
-
-void ChannelBrowserProcessor::releaseResources()
-{
-    testSynth.allNotesOff (0, false);
-}
-
 bool ChannelBrowserProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
 {
-    const auto output = layout.getMainOutputChannelSet();
+    const auto out = layout.getMainOutputChannelSet();
     return layout.getMainInputChannelSet().isDisabled()
-        && (output == juce::AudioChannelSet::mono() || output == juce::AudioChannelSet::stereo());
+        && (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo());
 }
-
+int ChannelBrowserProcessor::configure (juce::AudioPluginInstance& instance, double sr, int block)
+{
+    auto layout = instance.getBusesLayout();
+    for (auto& bus : layout.inputBuses) bus = juce::AudioChannelSet::disabled();
+    for (int i = 0; i < layout.outputBuses.size(); ++i) layout.outputBuses.set (i, juce::AudioChannelSet::disabled());
+    if (layout.outputBuses.isEmpty()) return 0;
+    layout.outputBuses.set (0, juce::AudioChannelSet::stereo());
+    int out = 2;
+    if (! instance.setBusesLayout (layout))
+    {
+        layout.outputBuses.set (0, juce::AudioChannelSet::mono());
+        if (! instance.setBusesLayout (layout)) return 0;
+        out = 1;
+    }
+    instance.setRateAndBufferSizeDetails (sr, block);
+    instance.prepareToPlay (sr, block);
+    return out;
+}
+void ChannelBrowserProcessor::prepareToPlay (double sr, int block)
+{
+    rate.store (sr); blockSize.store (std::max (1,block));
+    const juce::ScopedLock guard (audioLock);
+    scratch.setSize (2, std::max (1,block));
+    midiScratch.ensureSize (16384);
+    if (hosted != nullptr)
+    {
+        hosted->releaseResources();
+        hosted->setRateAndBufferSizeDetails (sr, std::max(1,block));
+        hosted->prepareToPlay (sr, std::max(1,block));
+    }
+}
+void ChannelBrowserProcessor::releaseResources()
+{
+    const juce::ScopedLock guard (audioLock);
+    if (hosted != nullptr) hosted->releaseResources();
+}
 void ChannelBrowserProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    juce::ScopedNoDenormals guard;
+    juce::ScopedNoDenormals denormals;
+    const juce::ScopedTryLock guard (audioLock);
     buffer.clear();
-    testSynth.renderNextBlock (buffer, midi, 0, buffer.getNumSamples());
+    if (! guard.isLocked() || hosted == nullptr || scratch.getNumSamples() == 0)
+    { midi.clear(); return; }
+    const int n = buffer.getNumSamples(), capacity = scratch.getNumSamples();
+    for (int offset = 0; offset < n; offset += capacity)
+    {
+        const int count = std::min (capacity,n-offset);
+        scratch.clear();
+        midiScratch.clear();
+        midiScratch.addEvents (midi,offset,count,-offset);
+        juce::AudioBuffer<float> view (scratch.getArrayOfWritePointers(), channels, count);
+        hosted->processBlock (view,midiScratch);
+        if (buffer.getNumChannels() == 1 && channels == 2)
+        {
+            buffer.copyFrom (0,offset,view,0,0,count);
+            buffer.applyGain (0,offset,count,.5f);
+            buffer.addFrom (0,offset,view,1,0,count,.5f);
+        }
+        else
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.copyFrom (ch,offset,view,std::min(ch,channels-1),0,count);
+    }
+    midi.clear();
 }
-
+void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& desc, const juce::MemoryBlock& saved)
+{
+    const auto token = ++request;
+    hostMessage = "A carregar " + desc.name;
+    juce::WeakReference<ChannelBrowserProcessor> weak (this);
+    auto manager = formats;
+    manager->createPluginInstanceAsync (desc,rate.load(),blockSize.load(),
+        [weak,manager,token,desc,saved] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+        {
+            auto* self = weak.get();
+            if (self == nullptr || token != self->request) return;
+            if (instance == nullptr || ! instance->acceptsMidi() || instance->getTotalNumOutputChannels() == 0)
+            { self->hostMessage = error.isNotEmpty() ? error : "O plugin não aceita MIDI ou não tem saída de áudio"; return; }
+            const int newChannels = self->configure (*instance,self->rate.load(),self->blockSize.load());
+            if (newChannels == 0)
+            { self->hostMessage = "Formato de áudio incompatível"; return; }
+            if (saved.getSize() > 0) instance->setStateInformation (saved.getData(),int(saved.getSize()));
+            self->window.reset();
+            std::unique_ptr<juce::AudioPluginInstance> previous;
+            {
+                const juce::ScopedLock guard (self->audioLock);
+                previous = std::move (self->hosted);
+                self->hosted = std::move (instance);
+                self->channels = newChannels;
+                self->selectedDescription = desc;
+            }
+            if (previous != nullptr) previous->releaseResources();
+            self->setLatencySamples (self->hosted->getLatencySamples());
+            self->hostMessage = "Instrumento carregado";
+            self->catalog->update (desc.createIdentifierString(), [] (InstrumentEntry& e) { ++e.uses; });
+            ++self->imageRevision;
+            if (! self->catalog->thumbnail(desc.createIdentifierString()).existsAsFile())
+                self->toggleWindow();
+        });
+}
+void ChannelBrowserProcessor::toggleWindow()
+{
+    if (hosted == nullptr || ! selectedDescription) return;
+    if (window == nullptr)
+    {
+        juce::WeakReference<ChannelBrowserProcessor> weak (this);
+        window = std::make_unique<HostedWindow> (*hosted,
+            catalog->thumbnail(selectedDescription->createIdentifierString()),
+            [weak] (bool ok)
+            {
+                if (auto* p = weak.get())
+                {
+                    p->hostMessage = ok ? "Pré-visualização guardada" : "Captura indisponível. Tenta novamente com a janela visível";
+                    ++p->imageRevision;
+                }
+            });
+    }
+    if (window->isVisible()) window->setVisible (false);
+    else if (! window->open()) hostMessage = "Este instrumento não disponibiliza uma janela";
+}
+void ChannelBrowserProcessor::captureWindow()
+{
+    if (window == nullptr || ! window->isVisible()) toggleWindow();
+    if (window != nullptr && window->isVisible()) window->captureAgain();
+}
 void ChannelBrowserProcessor::getStateInformation (juce::MemoryBlock& data)
 {
-    data.reset();
+    juce::XmlElement root ("CHANNEL_BROWSER");
+    {
+        const juce::ScopedLock guard (audioLock);
+        if (selectedDescription)
+        {
+            if (auto xml = selectedDescription->createXml()) root.addChildElement (xml.release());
+            juce::MemoryBlock state;
+            if (hosted != nullptr) hosted->getStateInformation (state);
+            root.setAttribute ("state",state.toBase64Encoding());
+        }
+    }
+    copyXmlToBinary (root,data);
 }
-
-void ChannelBrowserProcessor::setStateInformation (const void*, int) {}
-
-juce::AudioProcessorEditor* ChannelBrowserProcessor::createEditor()
+void ChannelBrowserProcessor::setStateInformation (const void* data,int size)
 {
-    return new ChannelBrowserEditor (*this);
+    auto xml = getXmlFromBinary (data,size);
+    if (xml == nullptr || ! xml->hasTagName ("CHANNEL_BROWSER")) return;
+    auto* child = xml->getFirstChildElement();
+    juce::PluginDescription desc;
+    if (child == nullptr || ! desc.loadFromXml (*child)) return;
+    juce::MemoryBlock saved;
+    saved.fromBase64Encoding (xml->getStringAttribute ("state"));
+    juce::WeakReference<ChannelBrowserProcessor> weak (this);
+    juce::MessageManager::callAsync ([weak,desc,saved]
+    { if (auto* self = weak.get()) self->loadInstrument (desc,saved); });
 }
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new ChannelBrowserProcessor();
-}
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChannelBrowserProcessor(); }
