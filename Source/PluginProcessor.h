@@ -37,7 +37,7 @@ public:
     int revision() const { return imageRevision; }
 
 private:
-    int configure (juce::AudioPluginInstance&, double, int);
+    int configure (juce::AudioPluginInstance&, double, int, bool instrument);
     juce::SharedResourcePointer<InstrumentCatalog> catalog;
     std::shared_ptr<juce::AudioPluginFormatManager> formats;
     std::unique_ptr<juce::AudioPluginInstance> hosted;
@@ -47,7 +47,7 @@ private:
     juce::MidiBuffer midiScratch;
     std::atomic<double> rate { 44100 };
     std::atomic<int> blockSize { 512 };
-    int channels = 2;
+    int channels = 2, hostedInputChannels = 0;
     bool hostPrepared = false;
     juce::uint64 request = 0;
     std::optional<juce::PluginDescription> selectedDescription;

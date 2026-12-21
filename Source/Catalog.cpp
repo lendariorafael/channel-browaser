@@ -52,6 +52,7 @@ juce::File InstrumentCatalog::scannerFile() const { return moduleScanner(); }
 void InstrumentCatalog::load()
 {
     if (auto xml = juce::XmlDocument::parse (directory.getChildFile ("catalog.xml")))
+    {
         for (auto* child : xml->getChildIterator())
         {
             if (child->hasTagName("FILE"))
@@ -67,9 +68,13 @@ void InstrumentCatalog::load()
                     entry.favourite = child->getBoolAttribute ("favourite");
                     entry.note = child->getStringAttribute ("note");
                     entry.uses = child->getIntAttribute ("uses");
+                    entry.sourcePath = child->getStringAttribute ("source", entry.description.fileOrIdentifier);
+                    entry.available = juce::File (entry.sourcePath).exists();
                     items.push_back (entry);
                 }
         }
+        if (xml->getIntAttribute ("version", 0) < 2) checkedFiles.clear();
+    }
     if (auto xml = juce::XmlDocument::parse (directory.getChildFile ("folders.xml")))
         for (auto* child : xml->getChildIterator())
             customRoots.addIfNotAlreadyThere (juce::File (child->getStringAttribute ("path")));
@@ -77,6 +82,7 @@ void InstrumentCatalog::load()
 void InstrumentCatalog::saveLocked() const
 {
     juce::XmlElement root ("CATALOG");
+    root.setAttribute ("version", 2);
     for (const auto& entry : items)
     {
         auto* child = root.createNewChildElement ("ENTRY");
@@ -84,6 +90,7 @@ void InstrumentCatalog::saveLocked() const
         child->setAttribute ("favourite", entry.favourite);
         child->setAttribute ("note", entry.note);
         child->setAttribute ("uses", entry.uses);
+        child->setAttribute ("source", entry.sourcePath);
         if (auto desc = entry.description.createXml()) child->addChildElement (desc.release());
     }
     for(const auto& file : checkedFiles)
@@ -100,7 +107,11 @@ void InstrumentCatalog::saveLocked() const
 }
 std::vector<InstrumentEntry> InstrumentCatalog::entries() const
 {
-    const juce::ScopedLock guard (lock); return items;
+    const juce::ScopedLock guard (lock);
+    auto copy = items;
+    for (auto& entry : copy)
+        if (entry.sourcePath.isNotEmpty()) entry.available = juce::File (entry.sourcePath).exists();
+    return copy;
 }
 juce::String InstrumentCatalog::status() const
 {
@@ -169,10 +180,10 @@ std::vector<InstrumentEntry> InstrumentCatalog::inspect (const juce::File& file,
             for (auto* node : xml->getChildIterator())
             {
                 InstrumentEntry entry;
-                if (entry.description.loadFromXml (*node) && entry.description.isInstrument
-                    && entry.description.numOutputChannels > 0)
+                if (entry.description.loadFromXml (*node) && entry.description.numOutputChannels > 0)
                 {
                     entry.stamp = fileStamp(file);
+                    entry.sourcePath = file.getFullPathName();
                     result.push_back (entry);
                 }
             }
@@ -197,23 +208,33 @@ void InstrumentCatalog::run()
        #if CHANNEL_BROWSER_VST2
         root.findChildFiles (found, juce::File::findFiles, true, "*.dll");
        #endif
-        for (const auto& f : found) candidates.addIfNotAlreadyThere (f);
+        for (const auto& f : found)
+        {
+            // A VST3 bundle contains a binary with the same extension.
+            // Inspect the bundle once, rather than its internal binary as well.
+            bool insideBundle = false;
+            for (auto parent = f.getParentDirectory(); parent != root && parent != parent.getParentDirectory(); parent = parent.getParentDirectory())
+                if (parent.getFileExtension().equalsIgnoreCase (".vst3")) { insideBundle = true; break; }
+            if (! insideBundle) candidates.addIfNotAlreadyThere (f);
+        }
     }
     const auto previous = entries();
     std::map<juce::String,juce::int64> previousFiles, nextFiles;
     { const juce::ScopedLock guard(lock); previousFiles=checkedFiles; }
     std::vector<InstrumentEntry> found;
     const bool force = forceScan.load();
+    int failures = 0;
     for (const auto& file : candidates)
     {
         if (threadShouldExit()) break;
         const auto path=file.getFullPathName();
+        setStatus ("A verificar " + juce::String (progress.load()+1) + "/" + juce::String (candidates.size()) + ": " + file.getFileNameWithoutExtension());
         const auto stamp=fileStamp(file);
         const auto cached=previousFiles.find(path);
         if (!force && cached!=previousFiles.end() && cached->second==stamp)
         {
             for(const auto& entry : previous)
-                if(entry.description.fileOrIdentifier==path) found.push_back(entry);
+                if(entry.sourcePath==path || (entry.sourcePath.isEmpty() && entry.description.fileOrIdentifier==path)) found.push_back(entry);
             nextFiles[path]=stamp;
         }
         else
@@ -222,6 +243,25 @@ void InstrumentCatalog::run()
             auto inspected=inspect(file,success);
             found.insert(found.end(),inspected.begin(),inspected.end());
             if(success) nextFiles[path]=stamp;
+            else ++failures;
+            if (! inspected.empty())
+            {
+                const juce::ScopedLock guard (lock);
+                for (auto entry : inspected)
+                {
+                    auto existing = std::find_if (items.begin(), items.end(),
+                        [&] (const InstrumentEntry& other) { return other.id() == entry.id(); });
+                    if (existing != items.end())
+                    {
+                        entry.favourite = existing->favourite;
+                        entry.note = existing->note;
+                        entry.uses = existing->uses;
+                        *existing = entry;
+                    }
+                    else items.push_back (entry);
+                }
+                saveLocked();
+            }
         }
         ++progress;
     }
@@ -239,10 +279,30 @@ void InstrumentCatalog::run()
             { entry.favourite = it->second.favourite; entry.note = it->second.note; entry.uses = it->second.uses; }
             unique[id] = entry;
         }
+        // Retain previously discovered entries when a plug-in is removed or
+        // its inspection fails. This also preserves notes and favourites.
+        for (auto& pair : old)
+        {
+            if (unique.find (pair.first) != unique.end()) continue;
+            auto entry = pair.second;
+            if (entry.sourcePath.isEmpty()) entry.sourcePath = entry.description.fileOrIdentifier;
+            entry.available = juce::File (entry.sourcePath).exists();
+            unique[pair.first] = entry;
+        }
+        for (auto& pair : unique)
+        {
+            auto& entry = pair.second;
+            if (entry.sourcePath.isEmpty()) entry.sourcePath = entry.description.fileOrIdentifier;
+            entry.available = juce::File (entry.sourcePath).exists();
+        }
         checkedFiles=std::move(nextFiles);
         items.clear();
         for (const auto& pair : unique) items.push_back (pair.second);
-        statusText = juce::String (int(items.size())) + " instrumentos encontrados";
+        int availableCount = 0;
+        for (const auto& entry : items) if (entry.available) ++availableCount;
+        statusText = juce::String (availableCount) + " plugins disponíveis · " +
+                     juce::String (int(items.size())-availableCount) + " em falta · " +
+                     juce::String (failures) + " não verificados";
         saveLocked();
     }
     busy.store (false);

@@ -38,11 +38,11 @@ int main()
     juce::XmlElement root ("SCAN");
     for (auto* desc : descriptions)
     {
-        if (! desc->isInstrument || desc->name.equalsIgnoreCase("Channel Browser")) continue;
+        if (desc->name.equalsIgnoreCase("Channel Browser")) continue;
         // VST3 module metadata may omit channel counts. Verify the actual instance.
         juce::String error;
         auto instance = formats.createPluginInstance (*desc,48000,256,error);
-        if (instance == nullptr || ! instance->acceptsMidi()) continue;
+        if (instance == nullptr || (desc->isInstrument && ! instance->acceptsMidi())) continue;
         instance->enableAllBuses();
         desc->numInputChannels = instance->getTotalNumInputChannels();
         desc->numOutputChannels = instance->getTotalNumOutputChannels();

@@ -12,6 +12,8 @@ struct InstrumentEntry
     bool favourite = false;
     juce::String note;
     int uses = 0;
+    juce::String sourcePath;
+    bool available = true;
     juce::String id() const { return description.createIdentifierString(); }
 };
 

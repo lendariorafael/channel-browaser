@@ -113,7 +113,7 @@ void ChannelBrowserEditor::timerCallback()
     {
         juce::String next = p.getCatalog().status();
         for (const auto& e : p.getCatalog().entries())
-            next << e.id() << e.note << int(e.favourite) << e.uses;
+            next << e.id() << e.note << int(e.favourite) << e.uses << int(e.available);
         if (next != signature) { signature = next; refresh(); }
     }
     if (revision != p.revision())
@@ -203,7 +203,7 @@ void ChannelBrowserEditor::paintCard (juce::Graphics& g,const InstrumentEntry& e
     g.setColour (e.favourite ? blue : muted); g.setFont(font(18,true));
     g.drawText (e.favourite ? "★" : "☆",star,juce::Justification::centred);
     text (g,e.description.name,{r.getX()+10,r.getY()+114,r.getWidth()-20,24},15,ink,true);
-    text (g,e.description.manufacturerName+"  ·  "+juce::String(e.description.numOutputChannels)+" canais",
+    text (g,e.description.manufacturerName+"  ·  "+(e.available ? (e.description.isInstrument ? "Instrumento" : "Efeito") : "Em falta"),
           {r.getX()+10,r.getY()+138,r.getWidth()-20,18},11,muted);
     text (g,e.note.isNotEmpty() ? e.note : e.description.category,
           {r.getX()+10,r.getY()+161,r.getWidth()-42,25},11,muted);
@@ -219,6 +219,13 @@ void ChannelBrowserEditor::cardAction (int index,juce::Point<int> pt,juce::Recta
         refresh(); return;
     }
     if (pt.x>=r.getRight()-36 && pt.y>=r.getY()+155) { editNote(entry); return; }
+    if (! entry.available || ! juce::File (entry.sourcePath).exists())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Plugin em falta",
+            entry.description.name + " já não está no local guardado. Reinstala o plugin e carrega em Atualizar.");
+        p.getCatalog().scan();
+        return;
+    }
     p.loadInstrument (entry.description); showBrowser (false);
 }
 void ChannelBrowserEditor::editNote (const InstrumentEntry& entry)
@@ -299,7 +306,7 @@ void ChannelBrowserEditor::paint (juce::Graphics& g)
             emptyIcon(g,{float(c.x-22),float(c.y-52),44,44});
             text(g,p.getCatalog().scanning() ? "A detetar instrumentos" : "Nenhum instrumento nesta vista",
                  {c.x-170,c.y+3,340,26},17,ink,true);
-            text(g,"Altera os filtros ou adiciona uma pasta.",
+            text(g,"Carrega em Atualizar ou adiciona a pasta dos VST3.",
                  {c.x-170,c.y+32,350,22},12,muted);
         }
     }

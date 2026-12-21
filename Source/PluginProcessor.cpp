@@ -3,7 +3,8 @@
 #include <algorithm>
 
 ChannelBrowserProcessor::ChannelBrowserProcessor (bool scanOnStart)
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), false)
+                                     .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       formats (std::make_shared<juce::AudioPluginFormatManager>())
 {
     formats->addDefaultFormats();
@@ -19,23 +20,35 @@ ChannelBrowserProcessor::~ChannelBrowserProcessor()
 bool ChannelBrowserProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
 {
     const auto out = layout.getMainOutputChannelSet();
-    return layout.getMainInputChannelSet().isDisabled()
+    const auto in = layout.getMainInputChannelSet();
+    return (in.isDisabled() || in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo())
         && (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo());
 }
-int ChannelBrowserProcessor::configure (juce::AudioPluginInstance& instance, double sr, int block)
+int ChannelBrowserProcessor::configure (juce::AudioPluginInstance& instance, double sr, int block, bool instrument)
 {
     auto layout = instance.getBusesLayout();
     for (auto& bus : layout.inputBuses) bus = juce::AudioChannelSet::disabled();
     for (int i = 0; i < layout.outputBuses.size(); ++i) layout.outputBuses.set (i, juce::AudioChannelSet::disabled());
     if (layout.outputBuses.isEmpty()) return 0;
-    layout.outputBuses.set (0, juce::AudioChannelSet::stereo());
-    int out = 2;
-    if (! instance.setBusesLayout (layout))
+    int out = 0;
+    for (int outputChannels : { 2, 1 })
     {
-        layout.outputBuses.set (0, juce::AudioChannelSet::mono());
-        if (! instance.setBusesLayout (layout)) return 0;
-        out = 1;
+        for (int inputChannels : { 2, 1, 0 })
+        {
+            if (instrument && inputChannels != 0) continue;
+            if (!instrument && inputChannels == 0) continue;
+            auto attempt = layout;
+            attempt.outputBuses.set (0, outputChannels == 2 ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono());
+            if (inputChannels > 0)
+            {
+                if (attempt.inputBuses.isEmpty()) continue;
+                attempt.inputBuses.set (0, inputChannels == 2 ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono());
+            }
+            if (instance.setBusesLayout (attempt)) { out = outputChannels; break; }
+        }
+        if (out != 0) break;
     }
+    if (out == 0) return 0;
     instance.setRateAndBufferSizeDetails (sr, block);
     instance.prepareToPlay (sr, block);
     return out;
@@ -64,9 +77,8 @@ void ChannelBrowserProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 {
     juce::ScopedNoDenormals denormals;
     const juce::ScopedTryLock guard (audioLock);
-    buffer.clear();
     if (! guard.isLocked() || hosted == nullptr || ! hostPrepared || scratch.getNumSamples() == 0)
-    { midi.clear(); return; }
+    { buffer.clear(); midi.clear(); return; }
     const int n = buffer.getNumSamples(), capacity = scratch.getNumSamples();
     for (int offset = 0; offset < n; offset += capacity)
     {
@@ -74,7 +86,9 @@ void ChannelBrowserProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         scratch.clear();
         midiScratch.clear();
         midiScratch.addEvents (midi,offset,count,-offset);
-        juce::AudioBuffer<float> view (scratch.getArrayOfWritePointers(), channels, count);
+        for (int ch = 0; ch < std::min ({ hostedInputChannels, buffer.getNumChannels(), 2 }); ++ch)
+            scratch.copyFrom (ch, 0, buffer, ch, offset, count);
+        juce::AudioBuffer<float> view (scratch.getArrayOfWritePointers(), std::max(channels, hostedInputChannels), count);
         hosted->processBlock (view,midiScratch);
         if (buffer.getNumChannels() == 1 && channels == 2)
         {
@@ -90,6 +104,12 @@ void ChannelBrowserProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 }
 void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& desc, const juce::MemoryBlock& saved)
 {
+    if (! juce::File (desc.fileOrIdentifier).exists())
+    {
+        hostMessage = "Plugin em falta: " + desc.name + ". Reinstala-o ou adiciona a pasta correta.";
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Plugin em falta", hostMessage);
+        return;
+    }
     const auto token = ++request;
     hostMessage = "A carregar " + desc.name;
     juce::WeakReference<ChannelBrowserProcessor> weak (this);
@@ -99,9 +119,9 @@ void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& des
         {
             auto* self = weak.get();
             if (self == nullptr || token != self->request) return;
-            if (instance == nullptr || ! instance->acceptsMidi())
+            if (instance == nullptr || (desc.isInstrument && ! instance->acceptsMidi()))
             { self->hostMessage = error.isNotEmpty() ? error : "O plugin não aceita MIDI ou não tem saída de áudio"; return; }
-            const int newChannels = self->configure (*instance,self->rate.load(),self->blockSize.load());
+            const int newChannels = self->configure (*instance,self->rate.load(),self->blockSize.load(),desc.isInstrument);
             if (newChannels == 0)
             { self->hostMessage = "Formato de áudio incompatível"; return; }
             if (saved.getSize() > 0) instance->setStateInformation (saved.getData(),int(saved.getSize()));
@@ -115,6 +135,7 @@ void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& des
                 self->hosted = std::move (instance);
                 self->hostPrepared=true;
                 self->channels = newChannels;
+                self->hostedInputChannels = desc.isInstrument ? 0 : self->hosted->getTotalNumInputChannels();
                 self->selectedDescription = desc;
             }
             if (previous != nullptr && previousPrepared) previous->releaseResources();
