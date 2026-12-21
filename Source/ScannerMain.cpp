@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iostream>
 
-// Runs in a separate process so an incompatible instrument cannot interrupt the DAW scan.
+// Each candidate is inspected in a separate process.
 int main()
 {
     int argc = 0;
@@ -16,56 +16,49 @@ int main()
     juce::ScopedJuceInitialiser_GUI init;
     juce::AudioPluginFormatManager formats;
     formats.addDefaultFormats();
-    if (verify)
+    juce::OwnedArray<juce::PluginDescription> descriptions;
+    for (int i = 0; i < formats.getNumFormats(); ++i)
+        if (formats.getFormat(i)->fileMightContainThisPluginType(input))
+            formats.getFormat(i)->findAllTypesForFile(descriptions,input);
+
+    juce::XmlElement root ("SCAN");
+    for (auto* desc : descriptions)
     {
-        juce::OwnedArray<juce::PluginDescription> descriptions;
-        for (int i=0;i<formats.getNumFormats();++i)
-            if (formats.getFormat(i)->fileMightContainThisPluginType(input))
-                formats.getFormat(i)->findAllTypesForFile(descriptions,input);
-        std::cerr << "Found " << descriptions.size() << " descriptions for " << input << "\n";
-        for (auto* desc : descriptions)
+        if (! desc->isInstrument || desc->name.equalsIgnoreCase("Channel Browser")) continue;
+        // VST3 module metadata may omit channel counts. Verify the actual instance.
+        juce::String error;
+        auto instance = formats.createPluginInstance (*desc,48000,256,error);
+        if (instance == nullptr || ! instance->acceptsMidi()) continue;
+        instance->enableAllBuses();
+        desc->numInputChannels = instance->getTotalNumInputChannels();
+        desc->numOutputChannels = instance->getTotalNumOutputChannels();
+        if (desc->numOutputChannels <= 0) continue;
+
+        if (verify)
         {
-            if (! desc->isInstrument || desc->numOutputChannels <= 0) continue;
-            juce::String error;
-            auto instance=formats.createPluginInstance(*desc,48000,256,error);
-            if (instance == nullptr || ! instance->acceptsMidi())
-            { std::cerr << "Could not load instrument: " << error << "\n"; continue; }
-            instance->setPlayConfigDetails(0,2,48000,256);
-            instance->prepareToPlay(48000,256);
-            juce::AudioBuffer<float> audio(2,256);
+            instance->setPlayConfigDetails (0,2,48000,256);
+            instance->prepareToPlay (48000,256);
+            juce::AudioBuffer<float> audio (2,256);
             juce::MidiBuffer midi;
-            midi.addEvent(juce::MidiMessage::noteOn(1,60,0.8f),0);
-            double energy=0;
-            for (int block=0;block<8;++block)
+            midi.addEvent (juce::MidiMessage::noteOn(1,60,0.8f),0);
+            double energy = 0;
+            for (int block = 0; block < 8; ++block)
             {
                 audio.clear(); instance->processBlock(audio,midi); midi.clear();
-                for(int ch=0;ch<2;++ch)
-                    for(int sample=0;sample<256;++sample)
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int sample = 0; sample < 256; ++sample)
                     {
-                        const float x=audio.getSample(ch,sample);
+                        const float x = audio.getSample(ch,sample);
                         if (! std::isfinite(x)) return 3;
-                        energy+=x*x;
+                        energy += x*x;
                     }
             }
             instance->releaseResources();
             std::cerr << "Rendered energy: " << energy << "\n";
-            if (energy>0.00001) return 0;
+            if (energy > 0.00001) return 0;
         }
-        return 2;
+        else if (auto xml = desc->createXml()) root.addChildElement(xml.release());
     }
-    juce::XmlElement root ("SCAN");
-    for (int i = 0; i < formats.getNumFormats(); ++i)
-    {
-        auto* format = formats.getFormat (i);
-        if (! format->fileMightContainThisPluginType (input)) continue;
-        juce::OwnedArray<juce::PluginDescription> descriptions;
-        format->findAllTypesForFile (descriptions, input);
-        for (auto* desc : descriptions)
-        {
-            if (! desc->isInstrument || desc->numOutputChannels <= 0
-                || desc->name.equalsIgnoreCase ("Channel Browser")) continue;
-            if (auto xml = desc->createXml()) root.addChildElement (xml.release());
-        }
-    }
-    return root.writeTo (juce::File (output)) ? 0 : 2;
+    if (verify) { std::cerr << "Instrument verification failed for " << input << "\n"; return 2; }
+    return root.writeTo (juce::File(output)) ? 0 : 2;
 }
