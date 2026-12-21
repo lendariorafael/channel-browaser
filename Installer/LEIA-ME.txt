@@ -1,0 +1,22 @@
+CHANNEL BROWSER
+Pacote completo para Windows x64
+
+INSTALAÇÃO
+1. Copia este pacote para o outro computador e extrai o ZIP.
+2. Guarda os projetos e fecha o FL Studio e outras DAWs.
+3. Abre ChannelBrowser-Installer.exe e aceita a autorização do Windows.
+4. Abre o FL Studio, atualiza a lista de plugins VST3 e adiciona Channel Browser ao Channel Rack.
+5. Abre o Channel Browser. A procura dos plugins instalados neste computador começa automaticamente.
+6. Se os plugins estiverem noutra pasta, usa Adicionar > Adicionar pasta de plugins.
+
+O QUE ESTÁ INCLUÍDO
+ChannelBrowser-Installer.exe instala o plugin, o scanner e os recursos.
+A pasta Channel Browser.vst3 permite a instalação manual em C:\Program Files\Common Files\VST3, se necessário. Copia a pasta inteira, incluindo Contents.
+
+BIBLIOTECA
+O catálogo é criado para o utilizador no computador de destino. Os favoritos, notas e imagens são guardados em %APPDATA%\ChannelBrowser.
+O pacote não inclui plugins de terceiros nem licenças. Instala e ativa esses plugins no computador de destino. A biblioteca mostra os VST3 encontrados localmente.
+Plugins VST2 e de 32 bits não são suportados nesta versão.
+
+COMPATIBILIDADE
+Windows x64 e uma DAW compatível com VST3. O encaminhamento de áudio para efeitos depende da DAW. Algumas interfaces de plugins podem impedir a captura de imagens.
