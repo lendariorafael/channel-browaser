@@ -24,6 +24,22 @@ jobs:
           $scanner = Join-Path $bundle 'Contents/Resources/ChannelBrowserScanner.exe'
           if (!(Test-Path -LiteralPath $scanner)) { throw 'Scanner missing from VST3 bundle' }
           Compress-Archive -LiteralPath $bundle, 'README.md' -DestinationPath 'Channel-Browser-Windows-x64.zip'
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          $bundle = (Resolve-Path 'build/ChannelBrowser_artefacts/Release/VST3/Channel Browser.vst3').Path
+          $output = Join-Path (Get-Location) 'ChannelBrowser-Installer.exe'
+          & $compiler /nologo /target:winexe "/out:$output" /reference:System.Windows.Forms.dll "/resource:$bundle/Contents/x86_64-win/Channel Browser.vst3,plugin" "/resource:$bundle/Contents/Resources/ChannelBrowserScanner.exe,scanner" "/resource:$bundle/Contents/Resources/moduleinfo.json,metadata" Installer/ChannelBrowserInstaller.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $assembly = [Reflection.Assembly]::LoadFile($output)
+          if ($assembly.GetManifestResourceNames().Count -ne 3) { throw 'Installer resources missing' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChannelBrowser-Installer-Windows
+          path: ChannelBrowser-Installer.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: Channel-Browser-Windows-x64
