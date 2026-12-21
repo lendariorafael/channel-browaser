@@ -14,6 +14,7 @@ struct InstrumentEntry
     int uses = 0;
     juce::String sourcePath;
     bool available = true;
+    bool hidden = false;
     juce::String id() const { return description.createIdentifierString(); }
 };
 
@@ -24,6 +25,7 @@ public:
     ~InstrumentCatalog() override;
     void scan (bool force = false);
     void addFolder (const juce::File&);
+    void addPlugin (const juce::File&);
     std::vector<InstrumentEntry> entries() const;
     void update (const juce::String& id, const std::function<void(InstrumentEntry&)>&);
     juce::File thumbnail (const juce::String& id) const;
@@ -32,6 +34,7 @@ public:
     bool scanning() const noexcept { return busy.load(); }
     juce::String status() const;
     int checked() const noexcept { return progress.load(); }
+    int version() const noexcept { return revision.load(); }
 
 private:
     void run() override;
@@ -48,6 +51,7 @@ private:
     juce::Array<juce::File> customRoots;
     juce::String statusText { "À espera da deteção" };
     std::atomic<bool> busy { false }, forceScan { false };
-    std::atomic<int> progress { 0 };
+    std::atomic<int> progress { 0 }, revision { 0 };
+    bool pendingScan = false, pendingForce = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (InstrumentCatalog)
 };

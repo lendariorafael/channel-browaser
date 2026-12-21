@@ -8,17 +8,23 @@ Na execução aprovada de **Build Channel Browser**, descarrega **Channel-Browse
 
 ## Utilização
 
-A deteção inicia automaticamente. Usa a pesquisa, fabricante, favoritos e ordenação para encontrar instrumentos. Adiciona pastas com **+ Pasta** e usa **Atualizar** para repetir a deteção. Clica num cartão para carregar o instrumento. A primeira abertura sem miniatura abre a janela do instrumento e tenta guardar uma captura real. Usa **Janela** para mostrar ou esconder a interface e **Capturar** para repetir a captura. A captura tenta primeiro a janela visível e depois a renderização da janela pelo Windows. Mantém a janela do instrumento aberta e desobstruída se for necessário repetir. Algumas interfaces aceleradas por GPU podem impedir a captura.
+A biblioteca separa **Instrumentos**, **Efeitos** e **Outros**. A opção **Todos** mostra a lista completa. Usa a pesquisa, o fabricante, a ordenação e o filtro **Favoritos** para encontrar plugins.
 
-As miniaturas são guardadas em `%APPDATA%\ChannelBrowser\Thumbnails`. Favoritos, notas, contagens e pastas ficam em `%APPDATA%\ChannelBrowser`. A sessão guarda a identificação e o estado do instrumento carregado.
+Clica na estrela para adicionar ou remover um favorito. O menu de cada cartão, disponível nos três pontos ou com o botão direito do rato, permite editar notas e remover o plugin do navegador. Usa **Removidos** para recuperar cartões. A remoção do navegador mantém o plugin instalado e conserva os seus dados.
+
+**Adicionar** permite escolher um plugin VST3 ou uma pasta. **Atualizar** procura alterações e reutiliza os resultados guardados. Os cartões de plugins desinstalados permanecem na biblioteca e apresentam um aviso ao tentar abrir.
+
+Clica num cartão para carregar o plugin. A janela do plugin pode ser mostrada ou escondida com **Janela**. **Capturar** guarda uma imagem da janela quando a captura é suportada. Algumas interfaces aceleradas por GPU podem impedir a captura.
+
+Os dados ficam em `%APPDATA%\\ChannelBrowser` e as imagens em `%APPDATA%\\ChannelBrowser\\Thumbnails`. O catálogo guarda nomes, caminhos, favoritos, notas e contagens. O estado do plugin carregado é guardado na sessão.
 
 ## Compatibilidade
 
-O pacote Windows x64 inclui deteção e hosting VST3. A deteção utiliza os metadados de instrumento e exige canais de saída de áudio. O instrumento carregado também tem de aceitar MIDI. A deteção corre num processo separado.
+A versão Windows x64 suporta VST3. A deteção usa processos auxiliares e reutiliza os resultados anteriores. Os instrumentos recebem MIDI. Os efeitos precisam de uma entrada de áudio ativa e de encaminhamento de áudio no host. A disponibilidade desse encaminhamento depende da DAW.
 
-O suporte VST2 é opcional e requer um SDK VST2 licenciado durante a compilação. Sem esse SDK, o pacote não deteta VST2. A compilação padrão na nuvem não inclui esse SDK. Plugins de 32 bits não podem ser carregados neste host de 64 bits.
+O suporte VST2 é opcional e requer um SDK VST2 licenciado durante a compilação. A compilação padrão não inclui esse SDK. Plugins de 32 bits não podem ser carregados nesta versão de 64 bits.
 
-O carregamento de instrumentos de terceiros ocorre dentro do processo da DAW. A compatibilidade varia com o instrumento e com o host. O funcionamento no FL Studio e as capturas de interfaces específicas precisam de teste no computador de destino.
+O carregamento de plugins de terceiros ocorre dentro do processo da DAW. A compatibilidade e a captura de interfaces específicas devem ser confirmadas no computador de destino.
 
 ## Compilação
 

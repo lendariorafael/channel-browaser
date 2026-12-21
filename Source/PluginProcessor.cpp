@@ -140,7 +140,7 @@ void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& des
             }
             if (previous != nullptr && previousPrepared) previous->releaseResources();
             self->setLatencySamples (self->hosted->getLatencySamples());
-            self->hostMessage = "Instrumento carregado";
+            self->hostMessage = "Plugin carregado";
             self->catalog->update (desc.createIdentifierString(), [] (InstrumentEntry& e) { ++e.uses; });
             ++self->imageRevision;
             if (! self->catalog->thumbnail(desc.createIdentifierString()).existsAsFile())
