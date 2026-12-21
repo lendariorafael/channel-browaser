@@ -67,5 +67,5 @@ if(CHANNEL_BROWSER_BUILD_TESTS)
     target_compile_definitions(ChannelBrowserFixture PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     enable_testing()
     add_test(NAME HostInstrument
-        COMMAND ChannelBrowserScanner --verify "$<TARGET_FILE_DIR:ChannelBrowserFixture_VST3>/../..")
+        COMMAND ChannelBrowserScanner --verify "${CMAKE_BINARY_DIR}/ChannelBrowserFixture_artefacts/$<CONFIG>/VST3/Channel Browser Test Tone.vst3")
 endif()

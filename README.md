@@ -4,13 +4,13 @@ Mini-host de instrumentos para Windows x64, desenvolvido em C++ e JUCE como VST3
 
 ## Instalação
 
-Na execução aprovada de **Build Channel Browser**, descarrega **Channel-Browser-Windows-x64** em Artifacts. Extrai o ZIP e copia a pasta completa **Channel Browser.vst3** para `C:\\Program Files\\Common Files\\VST3`. Mantém a pasta Contents e o scanner incluído no pacote. Fecha o FL Studio antes de substituir uma versão anterior. Atualiza a lista de plugins VST3 no FL Studio e insere Channel Browser no Channel Rack.
+Na execução aprovada de **Build Channel Browser**, descarrega **Channel-Browser-Windows-x64** em Artifacts. Extrai o ZIP e copia a pasta completa **Channel Browser.vst3** para `C:\Program Files\Common Files\VST3`. Mantém a pasta Contents e o scanner incluído no pacote. Fecha o FL Studio antes de substituir uma versão anterior. Atualiza a lista de plugins VST3 no FL Studio e insere Channel Browser no Channel Rack.
 
 ## Utilização
 
 A deteção inicia automaticamente. Usa a pesquisa, fabricante, favoritos e ordenação para encontrar instrumentos. Adiciona pastas com **+ Pasta** e usa **Atualizar** para repetir a deteção. Clica num cartão para carregar o instrumento. A primeira abertura sem miniatura abre a janela do instrumento e tenta guardar uma captura real. Usa **Janela** para mostrar ou esconder a interface e **Capturar** para repetir a captura. A janela tem de estar visível e em primeiro plano. Algumas interfaces aceleradas por GPU podem impedir a captura.
 
-As miniaturas são guardadas em `%APPDATA%\\ChannelBrowser\\Thumbnails`. Favoritos, notas, contagens e pastas ficam em `%APPDATA%\\ChannelBrowser`. A sessão guarda a identificação e o estado do instrumento carregado.
+As miniaturas são guardadas em `%APPDATA%\ChannelBrowser\Thumbnails`. Favoritos, notas, contagens e pastas ficam em `%APPDATA%\ChannelBrowser`. A sessão guarda a identificação e o estado do instrumento carregado.
 
 ## Compatibilidade
 

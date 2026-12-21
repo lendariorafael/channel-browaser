@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <cmath>
+#include <iostream>
 
 // Runs in a separate process so an incompatible instrument cannot interrupt the DAW scan.
 int main()
@@ -21,12 +22,14 @@ int main()
         for (int i=0;i<formats.getNumFormats();++i)
             if (formats.getFormat(i)->fileMightContainThisPluginType(input))
                 formats.getFormat(i)->findAllTypesForFile(descriptions,input);
+        std::cerr << "Found " << descriptions.size() << " descriptions for " << input << "\n";
         for (auto* desc : descriptions)
         {
             if (! desc->isInstrument || desc->numOutputChannels <= 0) continue;
             juce::String error;
             auto instance=formats.createPluginInstance(*desc,48000,256,error);
-            if (instance == nullptr || ! instance->acceptsMidi()) continue;
+            if (instance == nullptr || ! instance->acceptsMidi())
+            { std::cerr << "Could not load instrument: " << error << "\n"; continue; }
             instance->setPlayConfigDetails(0,2,48000,256);
             instance->prepareToPlay(48000,256);
             juce::AudioBuffer<float> audio(2,256);
@@ -45,6 +48,7 @@ int main()
                     }
             }
             instance->releaseResources();
+            std::cerr << "Rendered energy: " << energy << "\n";
             if (energy>0.00001) return 0;
         }
         return 2;
