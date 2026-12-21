@@ -13,8 +13,8 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64 -DCHANNEL_BROWSER_BUILD_TESTS=ON
       - name: Build plugin, scanner and test instrument
-        run: cmake --build build --config Release --target ChannelBrowser_VST3 ChannelBrowserScanner ChannelBrowserFixture_VST3 --parallel 2
-      - name: Verify instrument hosting
+        run: cmake --build build --config Release --target ChannelBrowser_VST3 ChannelBrowserScanner ChannelBrowserFixture_VST3 ChannelBrowserIntegration ChannelBrowserCaptureTest --parallel 2
+      - name: Verify MIDI, audio, session restore and native capture
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Package
         shell: pwsh

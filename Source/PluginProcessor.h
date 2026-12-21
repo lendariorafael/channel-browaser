@@ -7,7 +7,7 @@
 class ChannelBrowserProcessor final : public juce::AudioProcessor
 {
 public:
-    ChannelBrowserProcessor();
+    explicit ChannelBrowserProcessor (bool scanOnStart=true);
     ~ChannelBrowserProcessor() override;
     const juce::String getName() const override { return "Channel Browser"; }
     void prepareToPlay (double, int) override;
@@ -48,6 +48,7 @@ private:
     std::atomic<double> rate { 44100 };
     std::atomic<int> blockSize { 512 };
     int channels = 2;
+    bool hostPrepared = false;
     juce::uint64 request = 0;
     std::optional<juce::PluginDescription> selectedDescription;
     juce::String hostMessage { "Seleciona um instrumento" };

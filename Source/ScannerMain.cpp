@@ -1,4 +1,5 @@
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "WindowCapture.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <cmath>
@@ -9,6 +10,19 @@ int main()
 {
     int argc = 0;
     auto argv = CommandLineToArgvW (GetCommandLineW(), &argc);
+    if (argv!=nullptr && argc==5 && juce::String(argv[1])=="--capture")
+    {
+        const auto address=juce::String(argv[2]).getHexValue64();
+        const auto expectedPid=juce::String(argv[3]).getLargeIntValue();
+        const juce::File destination{juce::String(argv[4])};
+        LocalFree(argv);
+        juce::ScopedJuceInitialiser_GUI init;
+        const auto hwnd=reinterpret_cast<HWND>(static_cast<std::uintptr_t>(address));
+        DWORD pid=0;
+        GetWindowThreadProcessId(hwnd,&pid);
+        if (pid==0 || juce::int64(pid)!=expectedPid) return 4;
+        return window_capture::save(window_capture::read(hwnd,true),destination) ? 0 : 5;
+    }
     if (argv == nullptr || argc != 3) { if (argv != nullptr) LocalFree (argv); return 1; }
     const bool verify = juce::String (argv[1]) == "--verify";
     const juce::String input (verify ? argv[2] : argv[1]), output (argv[2]);

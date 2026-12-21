@@ -8,7 +8,7 @@ Na execução aprovada de **Build Channel Browser**, descarrega **Channel-Browse
 
 ## Utilização
 
-A deteção inicia automaticamente. Usa a pesquisa, fabricante, favoritos e ordenação para encontrar instrumentos. Adiciona pastas com **+ Pasta** e usa **Atualizar** para repetir a deteção. Clica num cartão para carregar o instrumento. A primeira abertura sem miniatura abre a janela do instrumento e tenta guardar uma captura real. Usa **Janela** para mostrar ou esconder a interface e **Capturar** para repetir a captura. A janela tem de estar visível e em primeiro plano. Algumas interfaces aceleradas por GPU podem impedir a captura.
+A deteção inicia automaticamente. Usa a pesquisa, fabricante, favoritos e ordenação para encontrar instrumentos. Adiciona pastas com **+ Pasta** e usa **Atualizar** para repetir a deteção. Clica num cartão para carregar o instrumento. A primeira abertura sem miniatura abre a janela do instrumento e tenta guardar uma captura real. Usa **Janela** para mostrar ou esconder a interface e **Capturar** para repetir a captura. A captura tenta primeiro a janela visível e depois a renderização da janela pelo Windows. Mantém a janela do instrumento aberta e desobstruída se for necessário repetir. Algumas interfaces aceleradas por GPU podem impedir a captura.
 
 As miniaturas são guardadas em `%APPDATA%\ChannelBrowser\Thumbnails`. Favoritos, notas, contagens e pastas ficam em `%APPDATA%\ChannelBrowser`. A sessão guarda a identificação e o estado do instrumento carregado.
 
@@ -25,3 +25,7 @@ O carregamento de instrumentos de terceiros ocorre dentro do processo da DAW. A 
 O GitHub Actions compila automaticamente em Windows x64. Não precisas de instalar Visual Studio, CMake ou JUCE no computador para utilizar o artefacto. O build inclui um teste com um instrumento VST3 de exemplo. Para compilações que já disponham de um SDK VST2 autorizado, define `CHANNEL_BROWSER_VST2_SDK` no CMake.
 
 O JUCE é obtido durante a compilação. Consulta os termos de licenciamento do JUCE antes de distribuir o plugin.
+
+## Verificação automática
+
+O build verifica um instrumento VST3 de teste, o encaminhamento MIDI e áudio no próprio Channel Browser, a reposição da sessão e a captura de uma janela nativa. A interface de cada instrumento de terceiros e a integração no FL Studio continuam a depender do computador de destino.

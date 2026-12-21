@@ -3,6 +3,7 @@
 #include <vector>
 #include <atomic>
 #include <functional>
+#include <map>
 
 struct InstrumentEntry
 {
@@ -25,6 +26,7 @@ public:
     void update (const juce::String& id, const std::function<void(InstrumentEntry&)>&);
     juce::File thumbnail (const juce::String& id) const;
     juce::File dataDirectory() const { return directory; }
+    juce::File scannerFile() const;
     bool scanning() const noexcept { return busy.load(); }
     juce::String status() const;
     int checked() const noexcept { return progress.load(); }
@@ -33,14 +35,14 @@ private:
     void run() override;
     void load();
     void saveLocked() const;
-    juce::File scannerFile() const;
     juce::Array<juce::File> roots() const;
-    std::vector<InstrumentEntry> inspect (const juce::File&);
+    std::vector<InstrumentEntry> inspect (const juce::File&, bool& success);
     void setStatus (const juce::String&);
 
     const juce::File directory;
     mutable juce::CriticalSection lock;
     std::vector<InstrumentEntry> items;
+    std::map<juce::String,juce::int64> checkedFiles;
     juce::Array<juce::File> customRoots;
     juce::String statusText { "À espera da deteção" };
     std::atomic<bool> busy { false }, forceScan { false };

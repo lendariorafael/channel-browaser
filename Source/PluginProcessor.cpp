@@ -2,18 +2,18 @@
 #include "PluginEditor.h"
 #include <algorithm>
 
-ChannelBrowserProcessor::ChannelBrowserProcessor()
+ChannelBrowserProcessor::ChannelBrowserProcessor (bool scanOnStart)
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       formats (std::make_shared<juce::AudioPluginFormatManager>())
 {
     formats->addDefaultFormats();
-    catalog->scan();
+    if (scanOnStart) catalog->scan();
 }
 ChannelBrowserProcessor::~ChannelBrowserProcessor()
 {
     window.reset();
     const juce::ScopedLock guard (audioLock);
-    if (hosted != nullptr) hosted->releaseResources();
+    if (hosted != nullptr && hostPrepared) hosted->releaseResources();
     hosted.reset();
 }
 bool ChannelBrowserProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
@@ -48,22 +48,24 @@ void ChannelBrowserProcessor::prepareToPlay (double sr, int block)
     midiScratch.ensureSize (16384);
     if (hosted != nullptr)
     {
-        hosted->releaseResources();
+        if (hostPrepared) hosted->releaseResources();
         hosted->setRateAndBufferSizeDetails (sr, std::max(1,block));
         hosted->prepareToPlay (sr, std::max(1,block));
+        hostPrepared=true;
     }
 }
 void ChannelBrowserProcessor::releaseResources()
 {
     const juce::ScopedLock guard (audioLock);
-    if (hosted != nullptr) hosted->releaseResources();
+    if (hosted != nullptr && hostPrepared) hosted->releaseResources();
+    hostPrepared=false;
 }
 void ChannelBrowserProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals denormals;
     const juce::ScopedTryLock guard (audioLock);
     buffer.clear();
-    if (! guard.isLocked() || hosted == nullptr || scratch.getNumSamples() == 0)
+    if (! guard.isLocked() || hosted == nullptr || ! hostPrepared || scratch.getNumSamples() == 0)
     { midi.clear(); return; }
     const int n = buffer.getNumSamples(), capacity = scratch.getNumSamples();
     for (int offset = 0; offset < n; offset += capacity)
@@ -97,7 +99,7 @@ void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& des
         {
             auto* self = weak.get();
             if (self == nullptr || token != self->request) return;
-            if (instance == nullptr || ! instance->acceptsMidi() || instance->getTotalNumOutputChannels() == 0)
+            if (instance == nullptr || ! instance->acceptsMidi())
             { self->hostMessage = error.isNotEmpty() ? error : "O plugin não aceita MIDI ou não tem saída de áudio"; return; }
             const int newChannels = self->configure (*instance,self->rate.load(),self->blockSize.load());
             if (newChannels == 0)
@@ -105,14 +107,17 @@ void ChannelBrowserProcessor::loadInstrument (const juce::PluginDescription& des
             if (saved.getSize() > 0) instance->setStateInformation (saved.getData(),int(saved.getSize()));
             self->window.reset();
             std::unique_ptr<juce::AudioPluginInstance> previous;
+            bool previousPrepared=false;
             {
                 const juce::ScopedLock guard (self->audioLock);
+                previousPrepared=self->hostPrepared;
                 previous = std::move (self->hosted);
                 self->hosted = std::move (instance);
+                self->hostPrepared=true;
                 self->channels = newChannels;
                 self->selectedDescription = desc;
             }
-            if (previous != nullptr) previous->releaseResources();
+            if (previous != nullptr && previousPrepared) previous->releaseResources();
             self->setLatencySamples (self->hosted->getLatencySamples());
             self->hostMessage = "Instrumento carregado";
             self->catalog->update (desc.createIdentifierString(), [] (InstrumentEntry& e) { ++e.uses; });
@@ -128,7 +133,7 @@ void ChannelBrowserProcessor::toggleWindow()
     {
         juce::WeakReference<ChannelBrowserProcessor> weak (this);
         window = std::make_unique<HostedWindow> (*hosted,
-            catalog->thumbnail(selectedDescription->createIdentifierString()),
+            catalog->thumbnail(selectedDescription->createIdentifierString()), catalog->scannerFile(),
             [weak] (bool ok)
             {
                 if (auto* p = weak.get())
@@ -138,13 +143,17 @@ void ChannelBrowserProcessor::toggleWindow()
                 }
             });
     }
-    if (window->isVisible()) window->setVisible (false);
+    if (window->isVisible()) window->closeButtonPressed();
     else if (! window->open()) hostMessage = "Este instrumento não disponibiliza uma janela";
 }
 void ChannelBrowserProcessor::captureWindow()
 {
     if (window == nullptr || ! window->isVisible()) toggleWindow();
-    if (window != nullptr && window->isVisible()) window->captureAgain();
+    if (window != nullptr && window->isVisible())
+    {
+        hostMessage = "A capturar a janela";
+        window->captureAgain();
+    }
 }
 void ChannelBrowserProcessor::getStateInformation (juce::MemoryBlock& data)
 {
