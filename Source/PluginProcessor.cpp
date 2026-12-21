@@ -175,3 +175,8 @@ void ChannelBrowserProcessor::setStateInformation (const void* data,int size)
     { if (auto* self = weak.get()) self->loadInstrument (desc,saved); });
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChannelBrowserProcessor(); }
+
+juce::AudioProcessorEditor* ChannelBrowserProcessor::createEditor()
+{
+    return new ChannelBrowserEditor (*this);
+}
